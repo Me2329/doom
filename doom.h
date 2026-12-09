@@ -1,0 +1,64 @@
+// micro:bit DOOM raycaster - engine interface
+// Pure fixed-point C++ (no floats, no heap), shared by the micro:bit build and the PC host test.
+//
+// Enemy behaviour is adapted from id Software's linuxdoom-1.10 (GPL v2):
+//   rndtable / P_Random   (m_random.c)
+//   P_CheckMissileRange   (p_enemy.c)  - closer targets get shot at more often
+//   A_PosAttack           (p_enemy.c)  - zombieman hitscan spread and damage
+//   pain chance / MF_JUSTHIT          - wounded monsters flinch, then fire back
+#pragma once
+#include <stdint.h>
+
+#define DOOM_MAP_W 12
+#define DOOM_MAP_H 12
+#define DOOM_VIEW 5
+#define DOOM_MAX_ENEMIES 6
+
+// Player input for one tick. With manual == false the built-in autopilot plays.
+struct DoomInput {
+    bool turnLeft;
+    bool turnRight;
+    bool fire;
+    bool manual;
+};
+
+struct DoomEnemy {
+    int32_t x, y;      // 16.16 tiles
+    int16_t hp;
+    uint8_t alive;
+    uint8_t awake;     // has seen the player
+    uint8_t reaction;  // ticks before it may first attack
+    uint8_t cooldown;  // ticks until it may attack again
+    uint8_t windup;    // >0: aiming, fires when it reaches 0 (blinks on screen)
+    uint8_t pain;      // >0: flinching, does nothing
+    uint8_t flash;     // >0: muzzle flash
+};
+
+struct DoomState {
+    int32_t x, y;      // 16.16 fixed point, in map tiles
+    int32_t angle;     // 0..63 (64 steps per full turn)
+    int32_t health;    // 0..100
+    int32_t score, shots, kills, tick;
+    uint8_t level;
+    uint8_t fireCooldown;
+    uint8_t rnd;       // index into Doom's rndtable
+
+    // events for the current tick (sound / effects); cleared every update
+    uint8_t firing;     // player fired
+    uint8_t hit;        // player hit an enemy
+    uint8_t killed;     // player killed an enemy
+    uint8_t enemyFired; // an enemy shot at the player
+    uint8_t hurt;       // player took damage this tick
+    uint8_t alert;      // an enemy spotted the player
+    uint8_t levelUp;    // all enemies dead, next level started
+    uint8_t dead;       // player health reached 0 (sticky)
+
+    uint8_t hurtFlash;
+    uint8_t map[DOOM_MAP_H][DOOM_MAP_W];
+    DoomEnemy enemies[DOOM_MAX_ENEMIES];
+    uint8_t led[DOOM_VIEW][DOOM_VIEW];  // 0..9 brightness, row-major
+};
+
+void doom_init(DoomState *s, uint8_t seed);
+void doom_update(DoomState *s, const DoomInput *in);
+int doom_enemies_left(const DoomState *s);

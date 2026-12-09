@@ -1,0 +1,200 @@
+// micro:bit DOOM - lobby and game loop
+//
+// Lobby:  skull + "DOOM  A:PLAY  B:EXIT" scroll.
+//         A = start a new game
+//         B = power the micro:bit off; it stays off until you press the reset button on the back.
+//
+// In game: A = turn left, B = turn right.
+//          Tap A+B         = fire
+//          Hold A+B 1 sec  = back to the lobby (the top row fills up while you hold)
+//          No buttons for 4 s -> autopilot plays by itself.
+//          Enemies are the brightest columns; a BLINKING enemy is aiming at you - shoot it or
+//          get behind a wall. The whole screen flashes when you're hit. 0 HP = game over.
+//          Tap the logo for HP + score.
+//
+// Built two ways:
+//   - MakeCode extension (microdoom.cpp); pxt.h and uBit come from the MakeCode runtime.
+//     MakeCode also builds a micro:bit V1 image, where this file compiles to nothing.
+//   - standalone CODAL program (codal/main.cpp defines uBit; there is no pxt.h)
+#if __has_include("pxt.h")
+#include "pxt.h"
+#if MICROBIT_CODAL
+#define DOOM_V2 1
+#endif
+#else
+#include "MicroBit.h"
+extern MicroBit uBit;
+#define DOOM_V2 1
+#endif
+
+#if DOOM_V2
+#include "doom.h"
+#include "game.h"
+
+static const uint8_t BRIGHT[10] = {0, 4, 10, 20, 35, 55, 85, 125, 180, 255};
+static const uint32_t LOBBY_HOLD_MS = 1000;
+
+static const char *SKULL_PIX =
+    "0,255,255,255,0\n"
+    "255,0,255,0,255\n"
+    "255,255,255,255,255\n"
+    "0,255,0,255,0\n"
+    "0,255,255,255,0\n";
+
+static uint32_t now() { return (uint32_t)uBit.systemTime(); }
+
+static void beep(int freq, int ms) {
+    uBit.audio.virtualOutputPin.setAnalogPeriodUs(1000000 / freq);
+    uBit.audio.virtualOutputPin.setAnalogValue(512);
+    uBit.sleep(ms);
+    uBit.audio.virtualOutputPin.setAnalogValue(0);
+}
+
+static void waitForRelease() {
+    while (uBit.buttonA.isPressed() || uBit.buttonB.isPressed() || uBit.logo.isPressed())
+        uBit.sleep(20);
+}
+
+// Returns true for A (play), false for B (exit).
+static bool lobby() {
+    static MicroBitImage skull(SKULL_PIX);
+    uBit.display.setDisplayMode(DISPLAY_MODE_BLACK_AND_WHITE);
+    waitForRelease();
+
+    for (int phase = 0;; phase ^= 1) {
+        uint32_t duration;
+        if (phase == 0) {
+            uBit.display.print(skull);
+            duration = 1500;
+        } else {
+            uBit.display.scrollAsync("DOOM  A:PLAY  B:EXIT", 70);
+            duration = 9000;  // ~20 chars * 6 columns * 70 ms, plus margin
+        }
+
+        for (uint32_t t0 = now(); now() - t0 < duration;) {
+            if (uBit.buttonA.isPressed()) {
+                uBit.display.stopAnimation();
+                beep(660, 60);
+                beep(990, 90);
+                return true;
+            }
+            if (uBit.buttonB.isPressed()) {
+                uBit.display.stopAnimation();
+                return false;
+            }
+            uBit.sleep(20);
+        }
+        uBit.display.stopAnimation();
+    }
+}
+
+static void blit(const DoomState &s) {
+    for (int y = 0; y < DOOM_VIEW; ++y)
+        for (int x = 0; x < DOOM_VIEW; ++x)
+            uBit.display.image.setPixelValue(x, y, BRIGHT[s.led[y][x]]);
+}
+
+static void scrollText(ManagedString text) {
+    uBit.display.setDisplayMode(DISPLAY_MODE_BLACK_AND_WHITE);
+    uBit.display.scroll(text);
+    uBit.display.setDisplayMode(DISPLAY_MODE_GREYSCALE);
+}
+
+static void deathScreen(const DoomState &s) {
+    for (int i = 0; i < 3; ++i) {  // screen bleeds out
+        for (int y = 0; y < DOOM_VIEW; ++y)
+            for (int x = 0; x < DOOM_VIEW; ++x)
+                uBit.display.image.setPixelValue(x, y, (i & 1) ? 0 : 255);
+        beep(160 - i * 40, 120);
+    }
+    beep(70, 400);
+    scrollText(ManagedString("YOU DIED  SCORE ") + ManagedString((int)s.score) +
+               ManagedString("  LVL ") + ManagedString((int)s.level));
+}
+
+// Runs one game; returns when the player dies or holds A+B to go back to the lobby.
+static void playGame() {
+    static DoomState s;
+    doom_init(&s, (uint8_t)(uBit.systemTime() & 0xFF));
+    waitForRelease();  // the A press that started the game must not turn the player
+    uBit.display.setDisplayMode(DISPLAY_MODE_GREYSCALE);
+
+    uint32_t lastInput = 0;
+    uint32_t abSince = 0;  // when the current A+B press started (0 = not held)
+
+    while (true) {
+        bool a = uBit.buttonA.isPressed();
+        bool b = uBit.buttonB.isPressed();
+        bool ab = a && b;
+        if (a || b) lastInput = now();
+
+        DoomInput in;
+        in.manual = lastInput != 0 && now() - lastInput < 4000;
+        in.fire = ab && abSince == 0;  // tap A+B = one shot per press
+        in.turnLeft = a && !b;
+        in.turnRight = b && !a;
+        if (ab && abSince == 0) abSince = now() | 1;
+        if (!ab) abSince = 0;
+
+        doom_update(&s, &in);
+        blit(s);
+
+        if (s.firing) beep(880, 12);
+        if (s.killed) { beep(300, 40); beep(120, 90); }
+        else if (s.hit) beep(240, 35);
+        if (s.enemyFired) beep(1400, 10);
+        if (s.hurt) beep(90, 70);
+        if (s.alert) { beep(500, 30); beep(750, 30); }
+        if (s.health > 0 && s.health < 30 && (s.tick % 12) == 0) beep(60, 40);  // heartbeat
+
+        if (s.dead) {
+            deathScreen(s);
+            return;
+        }
+        if (s.levelUp) {
+            beep(523, 70); beep(659, 70); beep(784, 120);
+            scrollText(ManagedString("LVL ") + ManagedString((int)s.level));
+        }
+
+        // Hold A+B: the top row fills up, at 1 s we leave for the lobby.
+        if (abSince) {
+            uint32_t held = now() - abSince;
+            if (held >= LOBBY_HOLD_MS) {
+                beep(440, 80);
+                beep(220, 120);
+                return;
+            }
+            int lit = (int)(held * 6 / LOBBY_HOLD_MS);  // 0..5
+            for (int x = 0; x < DOOM_VIEW; ++x)
+                uBit.display.image.setPixelValue(x, 0, x < lit ? 255 : 0);
+        }
+
+        if (uBit.logo.isPressed()) {
+            scrollText(ManagedString("HP ") + ManagedString((int)s.health) + ManagedString(" SC ") +
+                       ManagedString((int)s.score));
+            while (uBit.logo.isPressed()) uBit.sleep(20);
+        }
+
+        uBit.sleep(in.manual ? 90 : 140);
+    }
+}
+
+static void powerOff() {
+    uBit.display.setDisplayMode(DISPLAY_MODE_BLACK_AND_WHITE);
+    beep(440, 80);
+    beep(330, 80);
+    beep(220, 160);
+    uBit.display.scroll("BYE");
+    uBit.display.clear();
+    uBit.sleep(100);
+    uBit.power.off();  // STANDBY: only the reset button brings it back (restarts the program)
+    while (true) uBit.sleep(1000);
+}
+
+void doom_game_main() {
+    while (true) {
+        if (!lobby()) powerOff();
+        playGame();
+    }
+}
+#endif  // DOOM_V2

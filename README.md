@@ -1,6 +1,100 @@
+# DOOM for the micro:bit V2
 
-> Open this page at [https://me2329.github.io/doom/](https://me2329.github.io/doom/)
+A DOOM-style first-person shooter for the **BBC micro:bit V2**, written in native C++.
+It's a fixed-point raycaster drawn on the 5×5 LED grid, with zombies that hunt you and shoot back.
 
-## Use as a installer for DOOM on microbit
+> This is not the full original DOOM. That needs megabytes of RAM plus the WAD data; the
+> micro:bit V2 has 128 KB of RAM and 512 KB of flash. The enemy behaviour, damage numbers and
+> random numbers are taken from id Software's released DOOM source (see [Credits](#credits)).
 
-## Signed by FMR
+## Flash it (quickest)
+
+1. Download **[`hex/MICROBIT_DOOM.hex`](hex/MICROBIT_DOOM.hex)**, or get it from the latest
+   [release](../../releases/latest).
+2. Plug in the micro:bit and drag the file onto the **MICROBIT** drive.
+3. Wait for the yellow light to stop flashing. You'll see the skull and `DOOM  A:PLAY  B:EXIT`.
+
+Micro:bit **V2 only**. A V1 doesn't have the touch logo, speaker or power-off support it uses.
+
+## Use it in MakeCode
+
+1. Open <https://makecode.microbit.org> and create a new project.
+2. Click **Extensions** (in the toolbox, or the ⚙️ menu), paste `https://github.com/Me2329/doom`
+   into the search box and pick **microdoom**.
+3. From the new red **DOOM** category, drag **play DOOM** into **on start**. Don't put
+   anything after it, because the game never ends.
+4. **Download** and flash it as usual.
+
+The simulator in the editor can't run the C++ game. It only scrolls a hint, so try it on a real
+micro:bit.
+
+## Controls
+
+**Lobby**
+
+| Button | Action |
+|---|---|
+| A | Start a new game |
+| B | Power off. The micro:bit stays off until you press the **reset button** on the back |
+
+**In game**
+
+| Input | Action |
+|---|---|
+| A / B | Turn left / right (you walk forward when you're not turning) |
+| Tap A+B | Fire |
+| Hold A+B for 1 s | Back to the lobby (the top row fills up while you hold) |
+| Logo (touch) | Show HP and score |
+| Nothing for 4 s | Autopilot plays for you |
+
+**Reading the screen**
+- Walls are dim; nearer walls are brighter and taller.
+- The **brightest columns are enemies**. A **blinking** enemy is aiming at you and fires about
+  0.3 s later: shoot it or get behind a wall.
+- The whole screen flashes when you're hit. Under 30 HP you hear a heartbeat.
+- Kill every enemy to reach the next level (+25 HP, +250 points, more and tougher enemies).
+- At 0 HP: `YOU DIED`, your score, and back to the lobby.
+
+## Build it yourself
+
+You need the [Arm GNU Toolchain](https://developer.arm.com/downloads/-/gnu-rm) (`arm-none-eabi-gcc`),
+CMake, Ninja, Python 3 and Git. Then, in PowerShell:
+
+```powershell
+.\build.ps1 -ArmGcc "C:\path\to\gcc-arm-none-eabi\bin"
+```
+
+The first run clones [microbit-v2-samples](https://github.com/lancaster-university/microbit-v2-samples)
+next to this folder, and its build downloads the micro:bit runtime (CODAL). The result goes to
+`hex/MICROBIT_DOOM.hex`. Add `-Flash D:\` to copy it straight onto the micro:bit.
+
+Test the engine on a PC with any C++ compiler:
+
+```
+g++ -O2 -I. tools/host_test.cpp doom.cpp -o host_test
+./host_test
+```
+
+## What's where
+
+| Path | What it is |
+|---|---|
+| `doom.h`, `doom.cpp` | The engine: raycaster, player, enemy AI. Plain fixed-point C++, no floats, no heap |
+| `game.h`, `game.cpp` | Lobby, game loop, buttons, sound, display (micro:bit runtime) |
+| `codal/main.cpp` | Entry point for the standalone build |
+| `microdoom.cpp`, `microdoom.ts`, `pxt.json` | MakeCode extension wrapper |
+| `build.ps1` | Standalone build script |
+| `hex/MICROBIT_DOOM.hex` | Prebuilt firmware |
+| `tools/host_test.cpp` | PC simulation of autopilot games |
+| `original/` | The project as it was before this restructure (MakeCode TypeScript version, first C++ version in `original/cpp`, and the linuxdoom-1.10 reference source) |
+
+## Credits
+
+- Enemy AI, damage, pain chance and the random number table are adapted from id Software's
+  **linuxdoom-1.10** source (`m_random.c`, `p_enemy.c`), released under the GNU GPL v2.
+  The reference source is in `original/linuxdoom-1.10`.
+- Built on the micro:bit **CODAL** runtime by Lancaster University.
+
+## License
+
+GNU General Public License v2. See [LICENSE](LICENSE).

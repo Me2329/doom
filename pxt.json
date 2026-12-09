@@ -1,25 +1,26 @@
 {
-    "name": "DOOM",
-    "description": "",
+    "name": "microdoom",
+    "version": "1.0.0",
+    "description": "DOOM-style raycaster shooter for the micro:bit V2 in native C++: enemies that shoot back, lobby, autopilot.",
+    "license": "GPL-2.0",
     "dependencies": {
-        "core": "*",
-        "radio": "*",
-        "microphone": "*"
+        "core": "*"
     },
     "files": [
-        "main.blocks",
-        "main.ts",
-        "README.md"
+        "README.md",
+        "doom.h",
+        "doom.cpp",
+        "game.h",
+        "game.cpp",
+        "microdoom.cpp",
+        "microdoom.ts",
+        "shims.d.ts"
     ],
     "testFiles": [
         "test.ts"
     ],
-    "targetVersions": {
-        "target": "9.0.12",
-        "targetId": "microbit"
-    },
     "supportedTargets": [
         "microbit"
     ],
-    "preferredEditor": "tsprj"
+    "public": true
 }

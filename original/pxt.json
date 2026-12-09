@@ -1,0 +1,37 @@
+{
+    "name": "DOOM",
+    "version": "1.0.0",
+    "description": "Full 3D DDA Raycasting DOOM Engine & Custom MakeCode Extension for BBC micro:bit V2 (SSD1306 128x64 OLED + 5x5 LED Matrix + Radio Co-op/Deathmatch)",
+    "dependencies": {
+        "core": "*",
+        "radio": "*",
+        "microphone": "*"
+    },
+    "files": [
+        "main.blocks",
+        "config.ts",
+        "math_lut.ts",
+        "framebuffer.ts",
+        "oled_ssd1306.ts",
+        "sprites.ts",
+        "levels.ts",
+        "audio_sfx.ts",
+        "raycaster.ts",
+        "entities.ts",
+        "hud_automap.ts",
+        "doom_blocks.ts",
+        "main.ts",
+        "README.md"
+    ],
+    "testFiles": [
+        "test.ts"
+    ],
+    "targetVersions": {
+        "target": "9.0.12",
+        "targetId": "microbit"
+    },
+    "supportedTargets": [
+        "microbit"
+    ],
+    "preferredEditor": "tsprj"
+}
