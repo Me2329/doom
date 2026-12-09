@@ -36,11 +36,57 @@ static int unreachable(const DoomState &s) {
     return bad;
 }
 
+static int radar_checks(DoomState &s) {
+    // Player at (1.5,1.5) facing east (angle 0): forward = +x, right = +y.
+    doom_init(&s, 0);
+    for (int i = 0; i < DOOM_MAX_ENEMIES; ++i) s.enemies[i].alive = 0;
+    const int32_t ONE = 65536;
+    struct { int32_t x, y; int px, py; const char *what; } cases[] = {
+        {ONE * 7 / 2, ONE * 3 / 2, 2, 1, "2 tiles ahead"},
+        {ONE * 3 / 2, ONE * 9 / 2, 4, 2, "3 tiles right"},
+        {ONE * 3 / 2, -ONE * 3 / 2, 0, 2, "3 tiles left"},
+        {-ONE * 15 / 2, ONE * 3 / 2, 2, 4, "9 tiles behind (clamped to edge)"},
+    };
+    int fails = 0;
+    uint8_t out[DOOM_VIEW][DOOM_VIEW];
+    for (auto &c : cases) {
+        DoomEnemy &e = s.enemies[0];
+        e.alive = 1; e.windup = 0; e.x = c.x; e.y = c.y;
+        doom_radar(&s, out, 2);  // frame 2: blink "on" phase
+        bool ok = out[c.py][c.px] >= 4;
+        printf("radar %-34s -> pixel (%d,%d) = %d %s\n", c.what, c.px, c.py, out[c.py][c.px], ok ? "ok" : "FAIL");
+        fails += !ok;
+    }
+    printf("radar view (zombie 2 tiles ahead):\n");
+    s.enemies[0].x = ONE * 7 / 2; s.enemies[0].y = ONE * 3 / 2;
+    doom_radar(&s, out, 2);
+    for (int r = 0; r < 5; ++r) {
+        printf("   ");
+        for (int c = 0; c < 5; ++c) printf("%c ", shade(out[r][c]));
+        printf("\n");
+    }
+    return fails;
+}
+
 int main() {
     static DoomState s;
     DoomInput none = {false, false, false, false};
+    int fails = radar_checks(s);
     doom_init(&s, 0);
     printf("unreachable open cells: %d\n", unreachable(s));
+
+    // count off-screen warnings and death animations during one game
+    int warnings = 0, dyingFrames = 0;
+    {
+        static DoomState t;
+        doom_init(&t, 7);
+        for (int i = 0; i < 3000 && !t.dead; ++i) {
+            doom_update(&t, &none);
+            warnings += (t.led[0][0] == 9 || t.led[0][4] == 9);
+            for (int k = 0; k < DOOM_MAX_ENEMIES; ++k) dyingFrames += t.enemies[k].dying > 0;
+        }
+        printf("ticks with off-screen warning lit: %d, dying-animation ticks: %d\n", warnings, dyingFrames);
+    }
 
     int shown = 0;
     for (int i = 0; i < 3000 && !s.dead; ++i) {
@@ -64,5 +110,6 @@ int main() {
         printf("%4d  %5d  %5d  %5d  %5d  %4s  (enemy shots %d, hits on player %d)\n", seed, t,
                s.level, (int)s.kills, (int)s.shots, s.dead ? "yes" : "no", enemyShots, hits);
     }
-    return 0;
+    printf("\nradar checks failed: %d\n", fails);
+    return fails ? 1 : 0;
 }

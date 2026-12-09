@@ -32,6 +32,7 @@ struct DoomEnemy {
     uint8_t windup;    // >0: aiming, fires when it reaches 0 (blinks on screen)
     uint8_t pain;      // >0: flinching, does nothing
     uint8_t flash;     // >0: muzzle flash
+    uint8_t dying;     // >0 after death: body collapsing on screen
 };
 
 struct DoomState {
@@ -62,3 +63,9 @@ struct DoomState {
 void doom_init(DoomState *s, uint8_t seed);
 void doom_update(DoomState *s, const DoomInput *in);
 int doom_enemies_left(const DoomState *s);
+
+// Top-down radar, rotated so "up" is the way you're facing. One pixel = 1.5 tiles.
+// You are the centre pixel, walls are dim, zombies blink (fast blink = aiming at you).
+// Zombies out of range sit on the edge pixel in their direction, dimmer.
+// frame: any counter that goes up every redraw (drives the blinking).
+void doom_radar(const DoomState *s, uint8_t out[DOOM_VIEW][DOOM_VIEW], int frame);

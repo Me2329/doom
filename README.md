@@ -44,14 +44,23 @@ micro:bit.
 | A / B | Turn left / right (you walk forward when you're not turning) |
 | Tap A+B | Fire |
 | Hold A+B for 1 s | Back to the lobby (the top row fills up while you hold) |
-| Logo (touch) | Show HP and score |
+| **Hold** the logo | **Zombie radar** (the game pauses while you look) |
+| Tap the logo | Show HP and score |
 | Nothing for 4 s | Autopilot plays for you |
 
 **Reading the screen**
-- Walls are dim; nearer walls are brighter and taller.
-- The **brightest columns are enemies**. A **blinking** enemy is aiming at you and fires about
-  0.3 s later: shoot it or get behind a wall.
+- Walls are dim and steady; nearer walls are brighter and taller.
+- **Zombies are bright, pulsing columns.** A zombie **blinking fast** is aiming at you and fires
+  about 0.3 s later: shoot it or get behind a wall.
+- **A blinking top corner** means a zombie off-screen on that side can see you. It goes solid when
+  that zombie is about to shoot. Turn that way!
+- Killed zombies slump to the floor.
 - The whole screen flashes when you're hit. Under 30 HP you hear a heartbeat.
+
+**Zombie radar** (hold the logo)
+- A map seen from above, turned so **up is the way you're facing**. Each pixel is 1.5 tiles.
+- You're the **centre** pixel, walls are dim, **zombies blink**. A fast blink means it's aiming at you.
+- Zombies too far away sit dimly on the edge, in their direction.
 - Kill every enemy to reach the next level (+25 HP, +250 points, more and tougher enemies).
 - At 0 HP: `YOU DIED`, your score, and back to the lobby.
 

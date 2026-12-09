@@ -8,8 +8,11 @@
 //          Tap A+B         = fire
 //          Hold A+B 1 sec  = back to the lobby (the top row fills up while you hold)
 //          No buttons for 4 s -> autopilot plays by itself.
-//          Enemies are the brightest columns; a BLINKING enemy is aiming at you - shoot it or
-//          get behind a wall. The whole screen flashes when you're hit. 0 HP = game over.
+//          Zombies are bright PULSING columns (walls are dim and steady); a fast-BLINKING
+//          zombie is aiming at you - shoot it or get behind a wall. A blinking top corner
+//          means a zombie off-screen on that side can see you. The whole screen flashes when
+//          you're hit. 0 HP = game over. Dead zombies slump to the floor.
+//          Hold the logo = radar (up = where you face, you = centre, zombies blink).
 //          Tap the logo for HP + score.
 //
 // Built two ways:
@@ -169,10 +172,22 @@ static void playGame() {
                 uBit.display.image.setPixelValue(x, 0, x < lit ? 255 : 0);
         }
 
+        // Logo: hold = radar (game paused while you look), quick tap = HP + score.
         if (uBit.logo.isPressed()) {
-            scrollText(ManagedString("HP ") + ManagedString((int)s.health) + ManagedString(" SC ") +
-                       ManagedString((int)s.score));
-            while (uBit.logo.isPressed()) uBit.sleep(20);
+            static uint8_t radar[DOOM_VIEW][DOOM_VIEW];
+            uint32_t t0 = now();
+            int frame = 0;
+            beep(1200, 8);
+            while (uBit.logo.isPressed()) {
+                doom_radar(&s, radar, frame++);
+                for (int y = 0; y < DOOM_VIEW; ++y)
+                    for (int x = 0; x < DOOM_VIEW; ++x)
+                        uBit.display.image.setPixelValue(x, y, BRIGHT[radar[y][x]]);
+                uBit.sleep(80);
+            }
+            if (now() - t0 < 350)
+                scrollText(ManagedString("HP ") + ManagedString((int)s.health) +
+                           ManagedString(" SC ") + ManagedString((int)s.score));
         }
 
         uBit.sleep(in.manual ? 90 : 140);

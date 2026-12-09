@@ -1,6 +1,6 @@
 {
     "name": "microdoom",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "DOOM-style raycaster shooter for the micro:bit V2 in native C++: enemies that shoot back, lobby, autopilot.",
     "license": "GPL-2.0",
     "dependencies": {

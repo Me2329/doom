@@ -147,6 +147,7 @@ static void spawn_enemies(DoomState *s) {
         e.windup = 0;
         e.pain = 0;
         e.flash = 0;
+        e.dying = 0;
     }
     for (int i = placed; i < DOOM_MAX_ENEMIES; ++i) s->enemies[i].alive = 0;
 }
@@ -233,6 +234,7 @@ static void player_fire(DoomState *s) {
     s->hit = 1;
     if (e.hp <= 0) {
         e.alive = 0;
+        e.dying = 4;
         s->killed = 1;
         s->kills += 1;
         s->score += 100;
@@ -383,7 +385,10 @@ static void enemy_chase(DoomState *s, DoomEnemy &e, int32_t dist) {
 static void enemies_think(DoomState *s) {
     for (int i = 0; i < DOOM_MAX_ENEMIES; ++i) {
         DoomEnemy &e = s->enemies[i];
-        if (!e.alive) continue;
+        if (!e.alive) {
+            if (e.dying) e.dying--;
+            continue;
+        }
         if (e.flash) e.flash--;
 
         int32_t dist = approx_dist(s->x - e.x, s->y - e.y);
@@ -431,7 +436,7 @@ static void render(DoomState *s) {
         if (h < 1) h = 1;
         if (h > 5) h = 5;
         int32_t top = (5 - h) / 2;
-        int32_t bright = 6 - fp_to_int(fp_mul(dist, FP_ONE * 3 / 2));
+        int32_t bright = 5 - fp_to_int(fp_mul(dist, FP_ONE * 3 / 2));
         if (bright < 1) bright = 1;
         for (int row = top; row < top + h; ++row) s->led[row][col] = (uint8_t)bright;
     }
@@ -441,7 +446,7 @@ static void render(DoomState *s) {
     int ei[DOOM_VIEW];
     for (int c = 0; c < DOOM_VIEW; ++c) { ez[c] = zbuf[c]; ei[c] = -1; }
     for (int i = 0; i < DOOM_MAX_ENEMIES; ++i) {
-        if (!s->enemies[i].alive) continue;
+        if (!s->enemies[i].alive && !s->enemies[i].dying) continue;
         int32_t f;
         int col = project(s, s->enemies[i].x, s->enemies[i].y, &f, 0);
         if (col >= 0 && f < ez[col]) { ez[col] = f; ei[col] = i; }
@@ -453,13 +458,33 @@ static void render(DoomState *s) {
         if (h < 1) h = 1;
         if (h > 5) h = 5;
         int32_t top = (5 - h) / 2;
-        uint8_t b = 8;
+        if (!e.alive) {  // dead: the body slumps to the floor over a few ticks
+            int32_t left = h * e.dying / 4;
+            if (left < 1) left = 1;
+            for (int row = top + h - left; row < top + h; ++row) s->led[row][col] = 4;
+            continue;
+        }
+        // walking zombies pulse (walls never do); each zombie has its own step timing
+        uint8_t b = ((s->tick + ei[col]) & 2) ? 9 : 7;
         if (e.flash) b = 9;
         else if (e.windup) b = (s->tick & 1) ? 9 : 0;  // blinking = about to shoot you!
         else if (e.pain) b = 3;
         for (int row = top; row < top + h; ++row) s->led[row][col] = b;
         if (e.flash)  // enemy muzzle flash lights the whole column
             for (int row = 0; row < DOOM_VIEW; ++row) s->led[row][col] = 9;
+    }
+
+    // Off-screen warning: a zombie that can see you but isn't on screen lights the top
+    // corner on its side. Blinks normally, stays solid while it's aiming at you.
+    for (int i = 0; i < DOOM_MAX_ENEMIES; ++i) {
+        const DoomEnemy &e = s->enemies[i];
+        if (!e.alive || !e.awake) continue;
+        int32_t f, sd;
+        if (project(s, e.x, e.y, &f, &sd) >= 0) continue;
+        if (approx_dist(e.x - s->x, e.y - s->y) > fp_from_int(6)) continue;
+        if (!line_of_sight(s, e.x, e.y, s->x, s->y)) continue;
+        int corner = sd < 0 ? 0 : DOOM_VIEW - 1;
+        if (e.windup || (s->tick & 2)) s->led[0][corner] = 9;
     }
 
     if (s->firing) s->led[4][2] = 9;  // player muzzle flash
@@ -469,6 +494,44 @@ static void render(DoomState *s) {
             for (int x = 0; x < DOOM_VIEW; ++x)
                 if (s->led[y][x] < 5) s->led[y][x] = 5;
         s->hurtFlash--;
+    }
+}
+
+// ---------------------------------------------------------------- radar
+static int32_t round_div(int32_t v, int32_t d) { return (v + (v >= 0 ? d / 2 : -d / 2)) / d; }
+
+void doom_radar(const DoomState *s, uint8_t out[DOOM_VIEW][DOOM_VIEW], int frame) {
+    const int32_t SCALE = FP_ONE * 3 / 2;  // tiles per pixel
+    int32_t c = lut_cos(s->angle), sn = lut_sin(s->angle);
+
+    // walls, rotated so up = forward; right vector is (-sin, cos)
+    for (int ry = 0; ry < DOOM_VIEW; ++ry)
+        for (int rx = 0; rx < DOOM_VIEW; ++rx) {
+            int32_t fwd = (2 - ry) * SCALE, rt = (rx - 2) * SCALE;
+            int32_t wx = s->x + fp_mul(fwd, c) - fp_mul(rt, sn);
+            int32_t wy = s->y + fp_mul(fwd, sn) + fp_mul(rt, c);
+            out[ry][rx] = is_solid(s, fp_to_int(wx), fp_to_int(wy)) ? 2 : 0;
+        }
+    out[2][2] = 6;  // you
+
+    for (int i = 0; i < DOOM_MAX_ENEMIES; ++i) {
+        const DoomEnemy &e = s->enemies[i];
+        if (!e.alive) continue;
+        int32_t f, sd;
+        project(s, e.x, e.y, &f, &sd);
+        int px = 2 + round_div(sd, SCALE), py = 2 - round_div(f, SCALE);
+        bool outside = px < 0 || px > 4 || py < 0 || py > 4;
+        if (outside) {  // push it onto the edge, keeping its direction
+            int32_t ax = iabs32(px - 2), ay = iabs32(py - 2), m = ax > ay ? ax : ay;
+            px = 2 + (px - 2) * 2 / m;
+            py = 2 + (py - 2) * 2 / m;
+        }
+        if (px == 2 && py == 2) continue;
+        uint8_t b;
+        if (outside) b = (frame & 2) ? 4 : 0;
+        else if (e.windup) b = (frame & 1) ? 9 : 0;
+        else b = (frame & 2) ? 9 : 4;
+        if (b > out[py][px]) out[py][px] = b;
     }
 }
 
