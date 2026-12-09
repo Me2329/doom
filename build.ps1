@@ -25,7 +25,7 @@ if (-not (Test-Path $Samples)) {
 $src = Join-Path $Samples "source"
 if (Test-Path $src) { Remove-Item $src -Recurse -Force }
 New-Item -ItemType Directory $src | Out-Null
-Copy-Item (Join-Path $PSScriptRoot "doom.h"), (Join-Path $PSScriptRoot "doom.cpp"),
+Copy-Item (Join-Path $PSScriptRoot "doom.h"), (Join-Path $PSScriptRoot "doom.cpp"), (Join-Path $PSScriptRoot "levels.h"),
           (Join-Path $PSScriptRoot "game.h"), (Join-Path $PSScriptRoot "game.cpp"),
           (Join-Path $PSScriptRoot "codal\main.cpp") $src
 

@@ -6,22 +6,12 @@
 
 static char shade(uint8_t b) { return b == 0 ? '.' : b <= 3 ? ':' : b <= 6 ? '*' : '#'; }
 
-static void dump(const DoomState &s, const char *tag) {
-    printf("tick %4d hp=%3d lvl=%d kills=%d enemies=%d %s\n", (int)s.tick, (int)s.health, s.level,
-           (int)s.kills, doom_enemies_left(&s), tag);
-    for (int r = 0; r < 5; ++r) {
-        printf("   ");
-        for (int c = 0; c < 5; ++c) printf("%c ", shade(s.led[r][c]));
-        printf("\n");
-    }
-}
-
 // every open cell must be reachable from the start
 static int unreachable(const DoomState &s) {
     uint8_t seen[DOOM_MAP_H][DOOM_MAP_W];
     memset(seen, 0, sizeof seen);
     int qx[256], qy[256], h = 0, t = 0;
-    qx[t] = 1; qy[t++] = 1; seen[1][1] = 1;
+    qx[t] = s.x >> 16; qy[t++] = s.y >> 16; seen[s.y >> 16][s.x >> 16] = 1;
     while (h < t) {
         int x = qx[h], y = qy[h++];
         const int d[4][2] = {{1,0},{-1,0},{0,1},{0,-1}};
@@ -38,7 +28,8 @@ static int unreachable(const DoomState &s) {
 
 static int radar_checks(DoomState &s) {
     // Player at (1.5,1.5) facing east (angle 0): forward = +x, right = +y.
-    doom_init(&s, 0);
+    doom_init(&s, 0, DOOM_MODE_CAMPAIGN);
+    s.angle = 0;
     for (int i = 0; i < DOOM_MAX_ENEMIES; ++i) s.enemies[i].alive = 0;
     const int32_t ONE = 65536;
     struct { int32_t x, y; int px, py; const char *what; } cases[] = {
@@ -72,14 +63,14 @@ int main() {
     static DoomState s;
     DoomInput none = {false, false, false, false};
     int fails = radar_checks(s);
-    doom_init(&s, 0);
+    doom_init(&s, 0, DOOM_MODE_CAMPAIGN);
     printf("unreachable open cells: %d\n", unreachable(s));
 
     // count off-screen warnings and death animations during one game
     int warnings = 0, dyingFrames = 0;
     {
         static DoomState t;
-        doom_init(&t, 7);
+        doom_init(&t, 7, DOOM_MODE_CAMPAIGN);
         for (int i = 0; i < 3000 && !t.dead; ++i) {
             doom_update(&t, &none);
             warnings += (t.led[0][0] == 9 || t.led[0][4] == 9);
@@ -88,28 +79,53 @@ int main() {
         printf("ticks with off-screen warning lit: %d, dying-animation ticks: %d\n", warnings, dyingFrames);
     }
 
-    int shown = 0;
-    for (int i = 0; i < 3000 && !s.dead; ++i) {
-        doom_update(&s, &none);
-        if (shown < 6 && (s.enemyFired || s.killed)) {
-            dump(s, s.killed ? "[KILL]" : s.hurt ? "[ENEMY FIRED - HIT]" : "[ENEMY FIRED - MISS]");
-            shown++;
+    // Plays one autopilot game. god = player can't die (checks every level can be finished).
+    // gap = longest stretch of ticks without a kill or a new level ("stuck" detector).
+    struct Result { int ticks, level, kills, gap; bool won, dead; };
+    auto play = [&](uint8_t seed, uint8_t mode, bool god, int maxTicks) {
+        static DoomState g;
+        doom_init(&g, seed, mode);
+        Result r = {0, 0, 0, 0, false, false};
+        int last = 0;
+        for (r.ticks = 0; r.ticks < maxTicks && !g.dead && !g.won; ++r.ticks) {
+            doom_update(&g, &none);
+            if (god) g.health = 100;
+            if (g.killed || g.levelUp) last = r.ticks;
+            if (r.ticks - last > r.gap) r.gap = r.ticks - last;
         }
-    }
-    dump(s, s.dead ? "[DEAD]" : "[ALIVE]");
+        r.level = g.level; r.kills = g.kills; r.won = g.won; r.dead = g.dead;
+        return r;
+    };
 
-    printf("\nseed  ticks  level  kills  shots  died\n");
-    for (int seed = 0; seed < 256; seed += 32) {
-        doom_init(&s, (uint8_t)seed);
-        int enemyShots = 0, hits = 0, t = 0;
-        for (; t < 3000 && !s.dead; ++t) {
-            doom_update(&s, &none);
-            enemyShots += s.enemyFired;
-            hits += s.hurt;
-        }
-        printf("%4d  %5d  %5d  %5d  %5d  %4s  (enemy shots %d, hits on player %d)\n", seed, t,
-               s.level, (int)s.kills, (int)s.shots, s.dead ? "yes" : "no", enemyShots, hits);
+    int stuck = 0, notWon = 0, worstGap = 0;
+    for (int seed = 0; seed < 256; seed += 8) {
+        Result r = play((uint8_t)seed, DOOM_MODE_CAMPAIGN, true, 60000);
+        if (r.gap > worstGap) worstGap = r.gap;
+        if (r.gap > 3000) { stuck++; printf("  STUCK: campaign seed %d level %d gap %d\n", seed, r.level, r.gap); }
+        if (!r.won) { notWon++; printf("  campaign seed %d did not finish (level %d)\n", seed, r.level); }
     }
+    printf("campaign, can't-die autopilot, 32 seeds: finished all %d levels in %d, stuck %d, longest gap %d ticks\n",
+           doom_num_levels(), 32 - notWon, stuck, worstGap);
+
+    printf("\ncampaign, normal autopilot:\nseed  ticks  level  kills  result\n");
+    for (int seed = 0; seed < 256; seed += 32) {
+        Result r = play((uint8_t)seed, DOOM_MODE_CAMPAIGN, false, 60000);
+        printf("%4d  %5d  %5d  %5d  %s\n", seed, r.ticks, r.level, r.kills, r.won ? "WON" : r.dead ? "died" : "timeout");
+        if (r.gap > 3000) stuck++;
+    }
+
+    printf("\nendless, normal autopilot:\nseed  ticks  wave  kills  longest gap\n");
+    for (int seed = 0; seed < 256; seed += 32) {
+        Result r = play((uint8_t)seed, DOOM_MODE_ENDLESS, false, 60000);
+        printf("%4d  %5d  %4d  %5d  %d\n", seed, r.ticks, r.level, r.kills, r.gap);
+        if (r.gap > 3000) stuck++;
+    }
+    {
+        Result r = play(5, DOOM_MODE_ENDLESS, true, 60000);
+        printf("endless can't-die seed 5: reached wave %d in %d ticks, longest gap %d\n", r.level, r.ticks, r.gap);
+        if (r.gap > 3000) stuck++;
+    }
+    fails += stuck + notWon;
     printf("\nradar checks failed: %d\n", fails);
     return fails ? 1 : 0;
 }

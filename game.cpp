@@ -1,8 +1,9 @@
 // micro:bit DOOM - lobby and game loop
 //
-// Lobby:  skull + "DOOM  A:PLAY  B:EXIT" scroll.
-//         A = start a new game
-//         B = power the micro:bit off; it stays off until you press the reset button on the back.
+// Lobby:  skull + "DOOM  A:PLAY  B:ENDLESS  A+B:OFF" scroll.
+//         A   = campaign: 10 levels, then victory
+//         B   = endless: random levels, waves keep getting harder until you die
+//         A+B = power the micro:bit off; it stays off until you press the reset button.
 //
 // In game: A = turn left, B = turn right.
 //          Tap A+B         = fire
@@ -58,8 +59,13 @@ static void waitForRelease() {
         uBit.sleep(20);
 }
 
-// Returns true for A (play), false for B (exit).
-static bool lobby() {
+static const int LOBBY_OFF = 0;
+static const int LOBBY_CAMPAIGN = 1;
+static const int LOBBY_ENDLESS = 2;
+static const char LOBBY_TEXT[] = "DOOM  A:PLAY  B:ENDLESS  A+B:OFF";
+
+// Returns LOBBY_CAMPAIGN (A), LOBBY_ENDLESS (B) or LOBBY_OFF (A+B together).
+static int lobby() {
     static MicroBitImage skull(SKULL_PIX);
     uBit.display.setDisplayMode(DISPLAY_MODE_BLACK_AND_WHITE);
     waitForRelease();
@@ -70,20 +76,27 @@ static bool lobby() {
             uBit.display.print(skull);
             duration = 1500;
         } else {
-            uBit.display.scrollAsync("DOOM  A:PLAY  B:EXIT", 70);
-            duration = 9000;  // ~20 chars * 6 columns * 70 ms, plus margin
+            uBit.display.scrollAsync(LOBBY_TEXT, 70);
+            duration = (sizeof(LOBBY_TEXT) - 1) * 6 * 70 + 600;  // 6 columns per letter
         }
 
         for (uint32_t t0 = now(); now() - t0 < duration;) {
-            if (uBit.buttonA.isPressed()) {
+            bool a = uBit.buttonA.isPressed(), b = uBit.buttonB.isPressed();
+            if (a || b) {
                 uBit.display.stopAnimation();
-                beep(660, 60);
-                beep(990, 90);
-                return true;
-            }
-            if (uBit.buttonB.isPressed()) {
-                uBit.display.stopAnimation();
-                return false;
+                // Nobody presses two buttons in the same millisecond: give the other thumb
+                // a quarter second to join before deciding it was A or B alone.
+                for (uint32_t t1 = now(); !(a && b) && now() - t1 < 250;) {
+                    uBit.sleep(10);
+                    bool na = uBit.buttonA.isPressed(), nb = uBit.buttonB.isPressed();
+                    if (!na && !nb) break;  // released: it was a single tap
+                    a = a || na;
+                    b = b || nb;
+                }
+                if (a && b) return LOBBY_OFF;
+                if (a) { beep(660, 60); beep(990, 90); return LOBBY_CAMPAIGN; }
+                beep(330, 60); beep(250, 60); beep(990, 120);
+                return LOBBY_ENDLESS;
             }
             uBit.sleep(20);
         }
@@ -112,14 +125,35 @@ static void deathScreen(const DoomState &s) {
     }
     beep(70, 400);
     scrollText(ManagedString("YOU DIED  SCORE ") + ManagedString((int)s.score) +
-               ManagedString("  LVL ") + ManagedString((int)s.level));
+               ManagedString(s.mode == DOOM_MODE_ENDLESS ? "  WAVE " : "  LVL ") +
+               ManagedString((int)s.level));
 }
 
-// Runs one game; returns when the player dies or holds A+B to go back to the lobby.
-static void playGame() {
+static void victoryScreen(const DoomState &s) {
+    static const int TUNE[] = {523, 659, 784, 1047, 784, 1047};
+    for (int i = 0; i < 6; ++i) {  // fireworks
+        for (int y = 0; y < DOOM_VIEW; ++y)
+            for (int x = 0; x < DOOM_VIEW; ++x)
+                uBit.display.image.setPixelValue(x, y, ((x + y + i) & 1) ? 255 : 0);
+        beep(TUNE[i], i == 5 ? 400 : 140);
+    }
+    scrollText(ManagedString("YOU WIN!  SCORE ") + ManagedString((int)s.score) +
+               ManagedString("  KILLS ") + ManagedString((int)s.kills));
+}
+
+// "LVL 3 PILLARS" or "WAVE 7 MAZE"
+static void showLevelTitle(const DoomState &s) {
+    scrollText(ManagedString(s.mode == DOOM_MODE_ENDLESS ? "WAVE " : "LVL ") +
+               ManagedString((int)s.level) + ManagedString(" ") +
+               ManagedString(doom_level_name(&s)));
+}
+
+// Runs one game; returns when the player dies, wins, or holds A+B to go back to the lobby.
+static void playGame(uint8_t mode) {
     static DoomState s;
-    doom_init(&s, (uint8_t)(uBit.systemTime() & 0xFF));
-    waitForRelease();  // the A press that started the game must not turn the player
+    doom_init(&s, (uint8_t)(uBit.systemTime() & 0xFF), mode);
+    waitForRelease();  // the press that started the game must not turn the player
+    showLevelTitle(s);
     uBit.display.setDisplayMode(DISPLAY_MODE_GREYSCALE);
 
     uint32_t lastInput = 0;
@@ -154,9 +188,14 @@ static void playGame() {
             deathScreen(s);
             return;
         }
+        if (s.won) {
+            victoryScreen(s);
+            return;
+        }
         if (s.levelUp) {
             beep(523, 70); beep(659, 70); beep(784, 120);
-            scrollText(ManagedString("LVL ") + ManagedString((int)s.level));
+            showLevelTitle(s);
+            abSince = 0;  // a hold that started before the title scroll doesn't count
         }
 
         // Hold A+B: the top row fills up, at 1 s we leave for the lobby.
@@ -208,8 +247,9 @@ static void powerOff() {
 
 void doom_game_main() {
     while (true) {
-        if (!lobby()) powerOff();
-        playGame();
+        int choice = lobby();
+        if (choice == LOBBY_OFF) powerOff();
+        playGame(choice == LOBBY_ENDLESS ? DOOM_MODE_ENDLESS : DOOM_MODE_CAMPAIGN);
     }
 }
 #endif  // DOOM_V2

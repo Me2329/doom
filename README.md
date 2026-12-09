@@ -12,7 +12,7 @@ It's a fixed-point raycaster drawn on the 5×5 LED grid, with zombies that hunt 
 1. Download **[`hex/MICROBIT_DOOM.hex`](hex/MICROBIT_DOOM.hex)**, or get it from the latest
    [release](../../releases/latest).
 2. Plug in the micro:bit and drag the file onto the **MICROBIT** drive.
-3. Wait for the yellow light to stop flashing. You'll see the skull and `DOOM  A:PLAY  B:EXIT`.
+3. Wait for the yellow light to stop flashing. You'll see the skull and `DOOM  A:PLAY  B:ENDLESS  A+B:OFF`.
 
 Micro:bit **V2 only**. A V1 doesn't have the touch logo, speaker or power-off support it uses.
 
@@ -34,8 +34,9 @@ micro:bit.
 
 | Button | Action |
 |---|---|
-| A | Start a new game |
-| B | Power off. The micro:bit stays off until you press the **reset button** on the back |
+| A | **Campaign**: 10 levels, then victory |
+| B | **Endless**: random levels, harder every wave, until you die |
+| A+B together | Power off. The micro:bit stays off until you press the **reset button** on the back |
 
 **In game**
 
@@ -56,13 +57,40 @@ micro:bit.
   that zombie is about to shoot. Turn that way!
 - Killed zombies slump to the floor.
 - The whole screen flashes when you're hit. Under 30 HP you hear a heartbeat.
+- Kill every enemy to clear the level (+25 HP, +250 points). When only two are left, they come
+  looking for you.
+- At 0 HP: `YOU DIED`, your score, and back to the lobby.
 
 **Zombie radar** (hold the logo)
 - A map seen from above, turned so **up is the way you're facing**. Each pixel is 1.5 tiles.
 - You're the **centre** pixel, walls are dim, **zombies blink**. A fast blink means it's aiming at you.
 - Zombies too far away sit dimly on the edge, in their direction.
-- Kill every enemy to reach the next level (+25 HP, +250 points, more and tougher enemies).
-- At 0 HP: `YOU DIED`, your score, and back to the lobby.
+
+**Enemies** (stats from DOOM)
+- **Zombieman**: 20 HP, one bullet per shot.
+- **Shotgun sergeant**: 30 HP, three pellets per shot. Get behind a wall when one blinks.
+
+Monsters find their way to you around walls, so none of them get stuck out of reach.
+
+**Campaign levels**
+
+| # | Name | Enemies |
+|---|---|---|
+| 1 | HANGAR | 3 zombies |
+| 2 | CORRIDORS | 4 zombies |
+| 3 | PILLARS | 4 zombies, 1 sergeant |
+| 4 | TWIN HALLS | 5 zombies, 2 sergeants |
+| 5 | MAZE | 3 zombies, 2 sergeants |
+| 6 | COURTYARD | 4 zombies, 2 sergeants |
+| 7 | CROSSFIRE | 5 zombies, 3 sergeants |
+| 8 | RINGS | 4 zombies, 3 sergeants |
+| 9 | FORTRESS | 5 zombies, 5 sergeants |
+| 10 | CITADEL | 6 zombies, 5 sergeants |
+
+Beat CITADEL for `YOU WIN!` (+1000 points).
+
+**Endless**: each wave drops you into a random one of the 10 maps. Every wave brings more
+enemies, more sergeants and tougher monsters. It shows `WAVE n` instead of `LVL n`.
 
 ## Build it yourself
 
@@ -88,7 +116,9 @@ g++ -O2 -I. tools/host_test.cpp doom.cpp -o host_test
 
 | Path | What it is |
 |---|---|
-| `doom.h`, `doom.cpp` | The engine: raycaster, player, enemy AI. Plain fixed-point C++, no floats, no heap |
+| `doom.h`, `doom.cpp` | The engine: raycaster, player, enemy AI, pathfinding. Plain fixed-point C++, no floats, no heap |
+| `levels.h` | The 10 maps, generated from `tools/levels.py` |
+| `tools/levels.py` | Edit the maps here (`#` wall, `.` floor, `P` start, `Z` zombie, `S` sergeant), then run `python tools/levels.py`. It checks every map is fully reachable |
 | `game.h`, `game.cpp` | Lobby, game loop, buttons, sound, display (micro:bit runtime) |
 | `codal/main.cpp` | Entry point for the standalone build |
 | `microdoom.cpp`, `microdoom.ts`, `pxt.json` | MakeCode extension wrapper |
